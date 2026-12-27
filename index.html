@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AegisTelemetry // IoT SOC</title>
+  <style>
+    :root {
+      --bg: #050811;
+      --panel: #0b1220;
+      --panel-2: #111a2e;
+      --line: #1e293b;
+      --text: #e2e8f0;
+      --muted: #7c8da6;
+      --ok: #10b981;
+      --high: #ef4444;
+      --cold: #38bdf8;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+    html, body { width: 100%; overflow-x: hidden; }
+    body {
+      background: radial-gradient(circle at 50% 0%, #132242, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100dvh;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      display: flex;
+      justify-content: center;
+    }
+    .app { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .card {
+      background: rgba(11, 18, 32, 0.94);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      min-width: 0;
+    }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px var(--amber); flex: 0 0 auto; }
+    .dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .title { font-size: 0.9rem; font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; }
+    .sub { font-size: 0.68rem; color: var(--muted); font-family: Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+    button {
+      width: 100%;
+      min-height: 40px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 6px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .policy-permissive { border-color: rgba(239,68,68,0.45); color: #fca5a5; background: rgba(239,68,68,0.12); }
+    .policy-enforcing  { border-color: rgba(16,185,129,0.5); color: #6ee7b7; background: rgba(16,185,129,0.12); }
+
+    .drawer { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); gap: 10px; }
+    .drawer.open { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    .drawer label { display: flex; justify-content: space-between; font-size: 0.74rem; color: var(--muted); margin-bottom: 6px; }
+    .drawer input { width: 100%; height: 28px; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .kpi-label { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .kpi-val { font-size: clamp(1.35rem, 6vw, 1.75rem); font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .kpi-sub { font-size: 0.68rem; color: var(--muted); font-family: Consolas, monospace; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ok { color: var(--ok); }
+    .high { color: var(--high); }
+    .cold { color: var(--cold); }
+    .standby { color: var(--amber); }
+
+    svg { width: 100%; height: clamp(130px, 32vw, 175px); display: block; background: #060a14; border-radius: 10px; border: 1px solid #131c31; margin-top: 8px; }
+    .log {
+      max-height: 210px; overflow-y: auto; -webkit-overflow-scrolling: touch; margin-top: 8px;
+      display: flex; flex-direction: column; gap: 6px;
+      font-family: Consolas, monospace; font-size: 0.72rem;
+    }
+    .entry { padding: 7px 9px; border-radius: 8px; background: #060a14; border-left: 3px solid var(--muted); word-break: break-word; }
+    .entry.ok { border-left-color: var(--ok); }
+    .entry.high { border-left-color: var(--high); color: #fecaca; }
+    .entry.cold { border-left-color: var(--cold); color: #bae6fd; }
+    .entry.block { border-left-color: var(--amber); color: #fde68a; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="card">
+      <div class="head">
+        <div class="brand">
+          <span class="dot" id="connDot"></span>
+          <div style="min-width:0">
+            <div class="title">AEGISTELEMETRY // SOC</div>
+            <div class="sub" id="nodeMeta">ESP8266-V3 · STANDBY</div>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <button id="audioBtn" type="button" onclick="toggleAudio()">Audio: Muted</button>
+        <button id="policyBtn" type="button" class="policy-permissive" onclick="togglePolicy()">Permissive</button>
+        <button type="button" onclick="toggleDrawer()">Limits</button>
+      </div>
+      <div id="drawer" class="drawer" aria-hidden="true">
+        <div>
+          <label><span>High Ceiling</span><span id="highDisp">35.0°C</span></label>
+          <input id="highRange" type="range" min="28" max="60" step="0.5" value="35" oninput="syncLimits()" />
+        </div>
+        <div>
+          <label><span>Cold Floor</span><span id="lowDisp">5.0°C</span></label>
+          <input id="lowRange" type="range" min="-20" max="15" step="0.5" value="5" oninput="syncLimits()" />
+        </div>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Temperature</div>
+        <div class="kpi-val" id="tempVal">--.-°C</div>
+        <div class="kpi-sub" id="humVal">RH --% · DHT22</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Status</div>
+        <div class="kpi-val standby" id="stateVal">STANDBY</div>
+        <div class="kpi-sub" id="srcVal">NO STREAM</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Accepted</div>
+        <div class="kpi-val" id="okVal">0</div>
+        <div class="kpi-sub">Valid frames</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Blocked</div>
+        <div class="kpi-val high" id="blockVal">0</div>
+        <div class="kpi-sub">Auth failures</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="kpi-label">Thermal Stream (°C)</div>
+      <svg viewBox="0 0 600 160" preserveAspectRatio="none">
+        <line x1="0" y1="80" x2="600" y2="80" stroke="#1e293b" stroke-dasharray="4 4" />
+        <polyline id="linePath" fill="none" stroke="#38bdf8" stroke-width="3" points="" />
+      </svg>
+    </section>
+
+    <section class="card">
+      <div class="kpi-label">Audit Log</div>
+      <div id="log" class="log"></div>
+    </section>
+  </main>
+
+  <script>
+    let audioCtx = null, audioArmed = false, enforcing = false, lastState = 'STANDBY';
+    let highLimit = 35, lowLimit = 5, lastFrameTs = 0, lastSeenAt = 0, lastAuditKey = '';
+    const series = [];
+
+    function renderAudit(items) {
+      const logEl = document.getElementById('log');
+      logEl.innerHTML = '';
+      items.forEach((item) => {
+        const div = document.createElement('div');
+        div.className = `entry ${item.type === 'block' ? 'block' : 'ok'}`;
+        const t = new Date(item.ts).toTimeString().slice(0, 8);
+        div.textContent = `${t}  ${item.msg}`;
+        logEl.appendChild(div);
+      });
+    }
+
+    function toggleAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      audioArmed = !audioArmed;
+      document.getElementById('audioBtn').textContent = audioArmed ? 'Audio: Armed' : 'Audio: Muted';
+    }
+
+    function tone(freq, ms, type) {
+      if (!audioArmed || !audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + ms / 1000);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + ms / 1000);
+    }
+
+    async function togglePolicy() {
+      const next = enforcing ? 'permissive' : 'enforcing';
+      await fetch('/api/telemetry', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ policy: next }),
+      });
+      await pollTelemetry();
+    }
+
+    function toggleDrawer() {
+      const drawer = document.getElementById('drawer');
+      const isOpen = drawer.classList.toggle('open');
+      drawer.setAttribute('aria-hidden', String(!isOpen));
+    }
+
+    function syncLimits() {
+      highLimit = Number(document.getElementById('highRange').value);
+      lowLimit = Number(document.getElementById('lowRange').value);
+      document.getElementById('highDisp').textContent = `${highLimit.toFixed(1)}°C`;
+      document.getElementById('lowDisp').textContent = `${lowLimit.toFixed(1)}°C`;
+    }
+
+    function drawChart() {
+      if (!series.length) return;
+      const minV = Math.min(-20, ...series);
+      const maxV = Math.max(60, ...series);
+      const pts = series.map((v, i) => {
+        const x = series.length === 1 ? 300 : (i / (series.length - 1)) * 580 + 10;
+        const y = 146 - ((v - minV) / (maxV - minV || 1)) * 130;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      document.getElementById('linePath').setAttribute('points', pts);
+    }
+
+    async function pollTelemetry() {
+      try {
+        const res = await fetch('/api/telemetry', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+
+        enforcing = data.policy === 'enforcing';
+        const btn = document.getElementById('policyBtn');
+        btn.textContent = enforcing ? 'Enforcing' : 'Permissive';
+        btn.className = enforcing ? 'policy-enforcing' : 'policy-permissive';
+
+        document.getElementById('okVal').textContent = data.counts?.accepted ?? 0;
+        document.getElementById('blockVal').textContent = data.counts?.blocked ?? 0;
+
+        if (data.latest && typeof data.latest.temp === 'number') {
+          const { temp, hum, origin, timestamp } = data.latest;
+          const ageMs = Date.now() - Number(timestamp || 0);
+          if (timestamp !== lastFrameTs) {
+            lastFrameTs = timestamp;
+            series.push(temp);
+            if (series.length > 35) series.shift();
+            drawChart();
+          }
+          document.getElementById('tempVal').textContent = `${temp.toFixed(1)}°C`;
+          document.getElementById('humVal').textContent = `RH ${Number(hum).toFixed(0)}% · DHT22`;
+          document.getElementById('srcVal').textContent = origin;
+
+          if (ageMs <= 15000) {
+            lastSeenAt = Date.now();
+            document.getElementById('nodeMeta').textContent = `${origin} · LIVE`;
+            document.getElementById('connDot').className = 'dot live';
+
+            const el = document.getElementById('stateVal');
+            let state = 'NOMINAL';
+            if (temp >= highLimit) {
+              state = 'HIGH';
+              el.className = 'kpi-val high';
+              if (lastState !== state) { tone(920, 240, 'sawtooth'); setTimeout(() => tone(1180, 260, 'sawtooth'), 250); }
+            } else if (temp <= lowLimit) {
+              state = 'COLD';
+              el.className = 'kpi-val cold';
+              if (lastState !== state) { tone(520, 260, 'sine'); setTimeout(() => tone(340, 320, 'sine'), 270); }
+            } else {
+              el.className = 'kpi-val ok';
+            }
+            lastState = state;
+            el.textContent = state;
+          }
+        }
+
+        if (Array.isArray(data.audit) && data.audit.length) {
+          const key = `${data.audit[0].ts}|${data.audit[0].msg}`;
+          if (key !== lastAuditKey) {
+            lastAuditKey = key;
+            renderAudit(data.audit);
+          }
+        }
+      } catch (_) {}
+    }
+
+    setInterval(() => {
+      if (!lastSeenAt || Date.now() - lastSeenAt < 15000) return;
+      const el = document.getElementById('stateVal');
+      if (el.textContent !== 'STANDBY') {
+        el.textContent = 'STANDBY';
+        el.className = 'kpi-val standby';
+        document.getElementById('nodeMeta').textContent = 'ESP8266-V3 · STANDBY';
+        document.getElementById('connDot').className = 'dot';
+        lastState = 'STANDBY';
+      }
+    }, 3000);
+
+    pollTelemetry();
+    setInterval(pollTelemetry, 2500);
+  </script>
+</body>
+</html>
