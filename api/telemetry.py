@@ -12,14 +12,20 @@ MAX_SKEW_MS = 30_000
 
 
 def _sb_request(method: str, path: str, payload=None):
-    url = os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1" + path
-    key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    base_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not base_url or not key:
+        raise RuntimeError("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY")
+
+    url = f"{base_url}/rest/v1{path}"
     headers = {
         "apikey": key,
-        "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
         "Prefer": "return=representation",
     }
+    if not key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {key}"
+
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     with urllib.request.urlopen(req, timeout=10) as resp:
@@ -30,7 +36,11 @@ def _sb_request(method: str, path: str, payload=None):
 def _verify_hmac(canonical: str, signature: str, secret: str) -> bool:
     if not secret or not signature:
         return False
-    expected = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    expected = hmac.new(
+        secret.encode("utf-8"),
+        canonical.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
     return hmac.compare_digest(expected.lower(), str(signature).strip().lower())
 
 
@@ -77,6 +87,9 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self._send_json(200, _get_state())
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            self._send_json(500, {"error": f"HTTP Error {exc.code}: {exc.reason}", "detail": detail})
         except Exception as exc:
             self._send_json(500, {"error": str(exc)})
 
@@ -94,6 +107,9 @@ class handler(BaseHTTPRequestHandler):
             })
             _append_audit("policy", f"Policy -> {next_policy.upper()}")
             self._send_json(200, _get_state())
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            self._send_json(500, {"error": f"HTTP Error {exc.code}: {exc.reason}", "detail": detail})
         except Exception as exc:
             self._send_json(500, {"error": str(exc)})
 
@@ -106,7 +122,11 @@ class handler(BaseHTTPRequestHandler):
             timestamp = body.get("timestamp")
             signature = str(body.get("signature") or "")
 
-            if not isinstance(temp, (int, float)) or not isinstance(hum, (int, float)) or not isinstance(timestamp, (int, float)):
+            if (
+                not isinstance(temp, (int, float))
+                or not isinstance(hum, (int, float))
+                or not isinstance(timestamp, (int, float))
+            ):
                 self._send_json(400, {"error": "temp, hum, and timestamp must be numbers"})
                 return
 
@@ -146,6 +166,7 @@ class handler(BaseHTTPRequestHandler):
             _append_audit("ok", f"OK {float(temp):.1f}C RH {float(hum):.0f}% ({origin})")
             self._send_json(200, {"ok": True, "latest": latest})
         except urllib.error.HTTPError as exc:
-            self._send_json(500, {"error": f"Supabase HTTP {exc.code}"})
+            detail = exc.read().decode("utf-8", errors="replace")
+            self._send_json(500, {"error": f"HTTP Error {exc.code}: {exc.reason}", "detail": detail})
         except Exception as exc:
             self._send_json(500, {"error": str(exc)})
