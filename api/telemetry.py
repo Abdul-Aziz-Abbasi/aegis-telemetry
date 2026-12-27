@@ -20,6 +20,7 @@ def _sb_request(method: str, path: str, payload=None):
     url = f"{base_url}/rest/v1{path}"
     headers = {
         "apikey": key,
+        "User-Agent": "AegisTelemetry-Server/1.0",
         "Content-Type": "application/json",
         "Prefer": "return=representation",
     }
